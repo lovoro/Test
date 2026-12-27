@@ -1,16 +1,13 @@
 package com.lovo.webviewcheck;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.os.Bundle;
+import android.webkit.CookieManager;
 import android.webkit.WebView;
 import android.widget.Button;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
-import androidx.webkit.Profile;
-import androidx.webkit.ProfileStore;
-import androidx.webkit.WebViewFeature;
-import java.util.List;
 
 public class MainActivity extends Activity {
     private TextView output;
@@ -18,80 +15,55 @@ public class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        ScrollView scroll = new ScrollView(this);
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(28, 28, 28, 28);
-        scroll.addView(layout);
         output = new TextView(this);
         output.setTextSize(16);
-        Button check = new Button(this);
-        check.setText("重新检测");
-        Button isolate = new Button(this);
-        isolate.setText("创建 A/B 并测试 Cookie 隔离");
-        layout.addView(check);
-        layout.addView(isolate);
+        Button write = new Button(this);
+        write.setText("① 在 A 进程写入 Cookie");
+        Button read = new Button(this);
+        read.setText("③ 返回 A，读取 Cookie");
+        Button openB = new Button(this);
+        openB.setText("② 打开 B 进程测试");
+        layout.addView(write);
+        layout.addView(openB);
+        layout.addView(read);
         layout.addView(output);
-        setContentView(scroll);
+        setContentView(layout);
 
-        String provider = "未知";
-        if (WebView.getCurrentWebViewPackage() != null) {
-            provider = WebView.getCurrentWebViewPackage().packageName
-                + " / " + WebView.getCurrentWebViewPackage().versionName;
-        }
-        log("当前 WebView：" + provider);
+        log("方案：Android WebView 独立进程 + 独立数据目录");
+        log("当前进程：" + android.app.Application.getProcessName());
+        log("当前 WebView：" + provider());
+        log("数据目录后缀：profile_a");
         log("Android API：" + android.os.Build.VERSION.SDK_INT);
-        checkFeature();
-        check.setOnClickListener(v -> checkFeature());
-        isolate.setOnClickListener(v -> runIsolationTest());
+        write.setOnClickListener(v -> writeCookie("from_A"));
+        read.setOnClickListener(v -> readCookie("A"));
+        openB.setOnClickListener(v -> startActivity(new Intent(this, BActivity.class)));
     }
 
-    private boolean isSupported() {
-        return WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE);
-    }
-
-    private void checkFeature() {
+    private String provider() {
         try {
-            boolean supported = isSupported();
-            log("MULTI_PROFILE：" + (supported ? "支持 ✓" : "不支持 ✗"));
-            if (supported) {
-                List<String> names = ProfileStore.getInstance().getAllProfileNames();
-                log("ProfileStore：可调用 ✓");
-                log("当前 Profile 数量（含默认 Profile）：" + names.size());
-            } else {
-                log("当前 WebView 未报告 MULTI_PROFILE 支持。");
-            }
-        } catch (Throwable e) {
-            log("检测异常：" + e.getClass().getSimpleName() + "：" + e.getMessage());
-        }
+            android.content.pm.PackageInfo p = WebView.getCurrentWebViewPackage();
+            return p == null ? "未知" : p.packageName + " / " + p.versionName;
+        } catch (Throwable e) { return "读取失败：" + e; }
     }
 
-    private void runIsolationTest() {
-        if (!isSupported()) {
-            log("未执行：当前 WebView 不支持 MULTI_PROFILE。");
-            return;
-        }
+    private void writeCookie(String value) {
         try {
-            ProfileStore store = ProfileStore.getInstance();
-            Profile a = store.getOrCreateProfile("lovo_test_A");
-            Profile b = store.getOrCreateProfile("lovo_test_B");
-            String url = "https://example.com";
-            a.getCookieManager().setCookie(url, "mp_test=from_A; Path=/");
-            b.getCookieManager().setCookie(url, "mp_test=from_B; Path=/");
-            a.getCookieManager().flush();
-            b.getCookieManager().flush();
-            String ca = a.getCookieManager().getCookie(url);
-            String cb = b.getCookieManager().getCookie(url);
-            boolean pass = ca != null && cb != null
-                && ca.contains("from_A") && !ca.contains("from_B")
-                && cb.contains("from_B") && !cb.contains("from_A");
-            log("A Cookie：" + ca);
-            log("B Cookie：" + cb);
-            log("Cookie 隔离：" + (pass ? "通过 ✓" : "未通过 ✗"));
-            log("测试 Profile：lovo_test_A / lovo_test_B");
-            log("说明：本测试只写入 example.com 的测试 Cookie，不登录任何账号。");
-        } catch (Throwable e) {
-            log("隔离测试异常：" + e.getClass().getSimpleName() + "：" + e.getMessage());
-        }
+            CookieManager cm = CookieManager.getInstance();
+            cm.setCookie("https://example.com", "mp_process_test=" + value + "; Path=/; Secure");
+            cm.flush();
+            log("A 写入完成：mp_process_test=" + value);
+        } catch (Throwable e) { log("A 写入失败：" + e); }
+    }
+
+    private void readCookie(String label) {
+        try {
+            String c = CookieManager.getInstance().getCookie("https://example.com");
+            log(label + " 读取结果：" + c);
+            log(c != null && c.contains("from_A") && !c.contains("from_B")
+                ? "A 进程 Cookie 检查：符合预期 ✓" : "A 进程 Cookie 检查：请结合 B 结果判断");
+        } catch (Throwable e) { log("读取失败：" + e); }
     }
 }
