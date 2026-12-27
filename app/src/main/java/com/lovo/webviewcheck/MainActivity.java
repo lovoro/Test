@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
 
         String provider = "未知";
         if (WebView.getCurrentWebViewPackage() != null) {
-            provider = WebView.getCurrentWebViewPackage().getPackageName()
+            provider = WebView.getCurrentWebViewPackage().packageName
                 + " / " + WebView.getCurrentWebViewPackage().versionName;
         }
         log("当前 WebView：" + provider);
